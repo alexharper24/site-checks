@@ -148,6 +148,26 @@ class Page(HTMLParser):
         pass
 
 
+def is_redirect_stub(page: Page) -> bool:
+    """A page whose only job is to bounce the visitor elsewhere.
+
+    alexharper's pricing.html and terms.html are `http-equiv=refresh` stubs
+    pointing at plans.html. They never render, so demanding a viewport meta, a
+    colour-scheme meta, or a meta description of them is noise.
+    """
+    for meta in page.metas:
+        if meta.get("http-equiv", "").lower() == "refresh":
+            return True
+    return False
+
+
+def is_noindex(page: Page) -> bool:
+    for meta in page.metas:
+        if meta.get("name", "").lower() == "robots" and "noindex" in meta.get("content", "").lower():
+            return True
+    return False
+
+
 def _looks_like_path(value: str) -> bool:
     v = value.strip()
     if not v or " " in v.strip():
@@ -327,7 +347,7 @@ def check_repo(root: str, cfg: dict, f: Findings) -> None:
                 f.error("analytics", name, "analytics tag missing (require_analytics is on)")
 
     if "sitemap" not in skip:
-        _check_sitemap(root, pages, f)
+        _check_sitemap(root, pages, parsed, f)
     if "nav" not in skip:
         _check_nav_consistency(parsed, base_path, f)
     if "css" not in skip:
@@ -403,6 +423,8 @@ def _check_cachebust(name, raw, f):
 
 
 def _check_lightmode(name, raw, page, f):
+    if is_redirect_stub(page):
+        return
     has_meta = any(
         m.get("name", "").lower() in ("color-scheme", "supported-color-schemes") for m in page.metas
     )
@@ -436,8 +458,15 @@ def _check_links(root, name, page, pages, base_path, f):
 def _check_seo(name, page, cfg, f):
     if not (page.title or "").strip():
         f.error("seo", name, "no <title>")
-    if not any(m.get("name", "").lower() == "description" for m in page.metas):
+    if is_redirect_stub(page):
+        return
+    # A page telling crawlers not to index it does not need indexable metadata.
+    # This is the correct state for 404 pages and thank-you pages, not an omission.
+    indexable = not is_noindex(page)
+    if indexable and not any(m.get("name", "").lower() == "description" for m in page.metas):
         f.error("seo", name, "no meta description")
+    if not indexable:
+        return
     canon = [l for l in page.links if l.get("rel", "").lower() == "canonical"]
     if not canon:
         f.warn("seo", name, "no canonical link")
@@ -464,7 +493,7 @@ def _check_alt(name, page, f):
             f.error("alt", f"{name}:{line}", f"<img src=\"{attrs.get('src','?')}\"> has no alt attribute")
 
 
-def _check_sitemap(root, pages, f):
+def _check_sitemap(root, pages, parsed, f):
     path = os.path.join(root, "sitemap.xml")
     if not os.path.isfile(path):
         f.warn("sitemap", ".", "no sitemap.xml")
@@ -472,6 +501,10 @@ def _check_sitemap(root, pages, f):
     sitemap = open(path, encoding="utf-8", errors="replace").read()
     for name in pages:
         if name in ("404.html",):
+            continue
+        page = parsed.get(name)
+        # A redirect stub or a noindex page belongs out of the sitemap, not in it.
+        if page is not None and (is_redirect_stub(page) or is_noindex(page)):
             continue
         stem = name[:-5]
         if name not in sitemap and f"/{stem}" not in sitemap and not (

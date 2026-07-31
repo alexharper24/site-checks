@@ -89,9 +89,25 @@ Do not "fix" these; the checker already accounts for them:
 
 - `404.html` is excluded from the nav-consistency check. It is served from
   arbitrary depths, so it links absolutely and may carry a reduced nav.
+- **Redirect stubs** (a page whose `<meta http-equiv="refresh">` bounces the
+  visitor elsewhere, like alexharper's `pricing.html`) skip the light-mode, SEO,
+  and sitemap checks. They never render, so a viewport meta or a meta description
+  would be pointless.
+- **`noindex` pages** are not required to carry a meta description or appear in
+  `sitemap.xml`. That is the correct state for a 404 or thank-you page.
 - A form honeypot legitimately sits outside the viewport.
 - An unconfigured `YOUR_FORM_ID` is a warning, not an error. Shipping the guard
   is deliberate pre-launch behaviour.
+- A filename merely *containing* uppercase is fine. Only a genuine case
+  **mismatch** between the reference and the file breaks on Pages, and Windows
+  cannot detect that via `os.path.isfile`, so directory entries are compared.
+
+## Generated sites
+
+`williamssisters-website-repo` builds every page from `data/*.json` via
+`scripts/build_site.py`. Findings there must be fixed in the **template or the
+build script**, never in the output HTML, which is overwritten on the next build.
+`css/kitchens.css` is likewise generated; `css/style.css` is hand-written.
 
 ## Adding a check
 
