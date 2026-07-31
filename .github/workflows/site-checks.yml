@@ -1,0 +1,76 @@
+# Reusable workflow. Each site repo calls this instead of copying the checker,
+# so a fix to check_site.py improves every site at once.
+#
+# In a site repo, add .github/workflows/site-checks.yml containing:
+#
+#   name: Site checks
+#   on:
+#     push:
+#     pull_request:
+#   jobs:
+#     check:
+#       uses: alexharper24/site-checks/.github/workflows/site-checks.yml@main
+#
+# Optional inputs:
+#   site-path:            subdirectory holding index.html (default ".")
+#   warnings-as-errors:   fail the build on warnings too (default false)
+#   continue-on-error:    report findings without failing the build (default false)
+
+name: Site checks
+
+on:
+  workflow_call:
+    inputs:
+      site-path:
+        description: Directory containing index.html
+        type: string
+        default: "."
+      warnings-as-errors:
+        description: Treat warnings as failures
+        type: boolean
+        default: false
+      continue-on-error:
+        description: Report findings but do not fail the build
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the site
+        uses: actions/checkout@v4
+
+      - name: Check out the checker
+        uses: actions/checkout@v4
+        with:
+          repository: alexharper24/site-checks
+          ref: main
+          path: .site-checks-tool
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run static-site checks
+        continue-on-error: ${{ inputs.continue-on-error }}
+        run: |
+          ARGS=""
+          if [ "${{ inputs.warnings-as-errors }}" = "true" ]; then
+            ARGS="--warnings-as-errors"
+          fi
+          python .site-checks-tool/check_site.py "${{ inputs.site-path }}" $ARGS | tee result.txt
+        shell: bash
+
+      - name: Summarise
+        if: always()
+        run: |
+          {
+            echo "## Static-site checks"
+            echo
+            echo '```'
+            cat result.txt 2>/dev/null || echo "(checker did not produce output)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
