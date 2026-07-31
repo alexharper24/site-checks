@@ -298,12 +298,6 @@ def check_repo(root: str, cfg: dict, f: Findings) -> None:
     tracked = tracked_files(root)
     base_path = detect_base_path(root, cfg, pages)
     parsed: dict[str, Page] = {}
-    css_text = ""
-    for name in ("style.css", "styles.css", os.path.join("assets", "css", "styles.css")):
-        p = os.path.join(root, name)
-        if os.path.isfile(p):
-            css_text = open(p, encoding="utf-8", errors="replace").read()
-            break
 
     for name in pages:
         path = os.path.join(root, name)
@@ -336,8 +330,15 @@ def check_repo(root: str, cfg: dict, f: Findings) -> None:
         _check_sitemap(root, pages, f)
     if "nav" not in skip:
         _check_nav_consistency(parsed, base_path, f)
-    if "css" not in skip and css_text:
-        _check_css(css_text, f)
+    if "css" not in skip:
+        # Discover stylesheets from the pages themselves. Guessing filenames
+        # missed studio.css, css/style.css, and assets/css/styles.css, which
+        # silently skipped the CSS checks on five sites.
+        css_text, css_names = _collect_css(root, parsed, base_path)
+        if css_text:
+            _check_css(css_text, ", ".join(css_names) or "stylesheet", f)
+        else:
+            f.warn("css", ".", "no external stylesheet linked; CSS checks skipped (styles may be inline)")
     if "forms" not in skip:
         _check_forms(root, pages, f)
 
@@ -516,7 +517,33 @@ def _check_nav_consistency(parsed, base_path, f):
             f.error("nav", ", ".join(sorted(names)), f"header/nav differs from the other pages: {'; '.join(detail)}")
 
 
-def _check_css(css, f):
+def _collect_css(root, parsed, base_path):
+    """Concatenate every locally-linked stylesheet, in first-seen order."""
+    names: list[str] = []
+    for page in parsed.values():
+        for link in page.links:
+            if "stylesheet" not in link.get("rel", "").lower():
+                continue
+            href = link.get("href", "")
+            if is_external(href):
+                continue
+            rel = resolve_local(root, href, base_path)
+            if rel and rel not in names and os.path.isfile(
+                os.path.join(root, rel.replace("/", os.sep))
+            ):
+                names.append(rel)
+    text = ""
+    for rel in names:
+        try:
+            text += open(
+                os.path.join(root, rel.replace("/", os.sep)), encoding="utf-8", errors="replace"
+            ).read() + "\n"
+        except OSError:
+            continue
+    return text, names
+
+
+def _check_css(css, where, f):
     for label, pattern in (
         ("@media print", r"@media\s+print\s*\{"),
         ("@media (hover: none)", r"@media\s*\([^)]*hover\s*:\s*none[^)]*\)\s*\{"),
@@ -525,18 +552,18 @@ def _check_css(css, f):
         m = re.search(pattern, css, re.I)
         if not m:
             level = f.warn if label == "@media print" else f.error
-            level("css", "stylesheet", f"no {label} block found")
+            level("css", where, f"no {label} block found")
             continue
         body = _brace_body(css, m.end() - 1)
         if body is None:
-            f.error("css", "stylesheet", f"{label} block has unbalanced braces")
+            f.error("css", where, f"{label} block has unbalanced braces")
         elif not body.strip():
-            f.error("css", "stylesheet", f"{label} block is empty")
+            f.error("css", where, f"{label} block is empty")
     if "color-scheme" not in css:
-        f.error("css", "stylesheet", "no color-scheme declaration; needed for the light-mode lock")
+        f.error("css", where, "no color-scheme declaration; needed for the light-mode lock")
     opens, closes = css.count("{"), css.count("}")
     if opens != closes:
-        f.error("css", "stylesheet", f"unbalanced braces ({opens} open, {closes} close); a block may be silently dropped")
+        f.error("css", where, f"unbalanced braces ({opens} open, {closes} close); a block may be silently dropped")
 
 
 def _brace_body(text: str, open_idx: int) -> str | None:
