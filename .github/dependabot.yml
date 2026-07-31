@@ -1,0 +1,23 @@
+# Only GitHub Actions versions are tracked here.
+#
+# This repo has no npm or pip dependencies (check_site.py is stdlib only), so the
+# sole moving parts are the actions pinned in .github/workflows/site-checks.yml.
+# Every site repo calls that workflow, so a stale or yanked action version breaks
+# CI across all 13 of them at once. That makes this the one place where automatic
+# version-update PRs are worth the noise.
+#
+# Dependabot *alerts* and *security updates* are repo settings rather than config,
+# and are enabled separately. This file is only about routine version bumps.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "CI"
+    groups:
+      actions:
+        patterns:
+          - "*"
