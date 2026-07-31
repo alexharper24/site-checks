@@ -604,16 +604,65 @@ def _collect_css(root, parsed, base_path):
     return text, names
 
 
+# (label, pattern, missing-block severity).
+#
+# `@media (hover: none)` is an error: without it, hover-styled elements need two
+# taps on iOS, which is a real functional bug.
+#
+# `@media (prefers-color-scheme: dark)` is only a warning. Measured 2026-07-31 on
+# faithsblissfuldelights, which has no such block: in a genuine dark-mode browser
+# it still rendered a cream canvas with dark text, because `color-scheme: light
+# only` on :root is what actually prevents the inversion. The override block is
+# defence-in-depth, and a careless one washes out intentionally-dark elements
+# (that same site has a dark footer that must stay dark). Caveat: this was
+# measured in Chromium; iOS Safari could not be tested here, which is why the
+# finding is still reported rather than dropped.
+#
+# `@media print` is a warning: nice to have, not a bug.
+CSS_BLOCKS = (
+    ("@media print", r"@media\s+print\s*\{", WARN),
+    ("@media (hover: none)", r"@media\s*\([^)]*hover\s*:\s*none[^)]*\)\s*\{", ERROR),
+    (
+        "@media (prefers-color-scheme: dark)",
+        r"@media\s*\([^)]*prefers-color-scheme\s*:\s*dark[^)]*\)\s*\{",
+        WARN,
+    ),
+)
+
+
+def _hover_lift_selectors(css: str) -> list[str]:
+    """:hover rules that move or shadow an element, i.e. the double-tap risk.
+
+    A hover rule that only changes colour is harmless on touch: there is no
+    pointer, so nothing sticks in a way anyone notices. A hover rule that applies
+    a transform or a box-shadow leaves the element visibly lifted after a tap and
+    is the reason the first tap does not activate the link. Only the second kind
+    justifies requiring an `@media (hover: none)` block.
+    """
+    found = []
+    for m in re.finditer(r"([^{}]*:hover[^{}]*)\{([^{}]*)\}", css):
+        body = m.group(2).lower()
+        if re.search(r"(?:^|;)\s*(transform|box-shadow)\s*:", body):
+            sel = " ".join(m.group(1).split())
+            if sel and sel not in found:
+                found.append(sel)
+    return found
+
+
 def _check_css(css, where, f):
-    for label, pattern in (
-        ("@media print", r"@media\s+print\s*\{"),
-        ("@media (hover: none)", r"@media\s*\([^)]*hover\s*:\s*none[^)]*\)\s*\{"),
-        ("@media (prefers-color-scheme: dark)", r"@media\s*\([^)]*prefers-color-scheme\s*:\s*dark[^)]*\)\s*\{"),
-    ):
+    lift = _hover_lift_selectors(css)
+    for label, pattern, severity in CSS_BLOCKS:
+        if label == "@media (hover: none)" and not lift:
+            continue  # colour-only hovers; nothing to neutralise
         m = re.search(pattern, css, re.I)
         if not m:
-            level = f.warn if label == "@media print" else f.error
-            level("css", where, f"no {label} block found")
+            detail = ""
+            if label == "@media (hover: none)":
+                detail = (
+                    f" ({len(lift)} hover rule(s) apply a transform or box-shadow, "
+                    f"which stays stuck after a tap on iOS)"
+                )
+            f.add(severity, "css", where, f"no {label} block found{detail}")
             continue
         body = _brace_body(css, m.end() - 1)
         if body is None:
