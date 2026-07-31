@@ -140,7 +140,10 @@ class Page(HTMLParser):
 
     def handle_data(self, data):
         if self._in_title:
+            # Captured as the title, deliberately NOT added to body text: a dash
+            # separating a label from a location is fine in a title.
             self.title = (self.title or "") + data
+            return
         if self._skip_depth == 0 and data.strip():
             self.text_chunks.append((data, self.getpos()[0]))
 
@@ -286,20 +289,29 @@ def html_files(root: str, ignore: list[str]) -> list[str]:
 
 
 def visible_text(page: Page) -> list[tuple[str, int]]:
-    """Body text plus the attributes a visitor can actually read."""
+    """Prose a visitor reads. Excludes title-style label fields on purpose.
+
+    An em dash separating a label from a location is ordinary typography:
+    `Phillips Haircutting & Barber Shop — Louisville, KY`. An em dash joining
+    clauses inside a sentence is the thing that reads as AI-written:
+    `A real neighborhood barber shop — sharp cuts, honest prices`. Only the
+    second kind is a finding, so <title> / og:title / twitter:title are not
+    scanned. Descriptions ARE scanned, because they are sentences.
+    """
     chunks = list(page.text_chunks)
     for attrs, line in page.imgs:
         for key in ("alt", "title"):
             if attrs.get(key):
                 chunks.append((attrs[key], line))
     for meta in page.metas:
-        if meta.get("name", "").lower() in ("description", "author") or meta.get(
-            "property", ""
-        ).lower().startswith("og:"):
+        name = meta.get("name", "").lower()
+        prop = meta.get("property", "").lower()
+        if name in ("description", "author") or prop in (
+            "og:description",
+            "twitter:description",
+        ):
             if meta.get("content"):
                 chunks.append((meta["content"], 0))
-    if page.title:
-        chunks.append((page.title, 0))
     return chunks
 
 
@@ -432,12 +444,28 @@ def _check_lightmode(name, raw, page, f):
         f.error("lightmode", name, "no <meta name=\"color-scheme\">; iOS Safari will invert the page")
 
 
+# An en dash between two numbers or clock times is a range, which is exactly what
+# an en dash is for: "8am\u20136pm", "9:00am \u2013 4:00pm", "2020\u20132024". Flagging those would
+# be flagging correct typography. Only prose dashes read as AI-written.
+RANGE_DASH = re.compile(
+    r"\d\s*(?:am|pm|a\.m\.|p\.m\.)?\s*[\u2013\u2014]\s*\d",
+    re.I,
+)
+
+
+def _strip_ranges(text: str) -> str:
+    return RANGE_DASH.sub(lambda m: m.group(0).replace("\u2013", "-").replace("\u2014", "-"), text)
+
+
 def _check_dashes(name, page, f):
     for text, line in visible_text(page):
+        cleaned = _strip_ranges(text)
         for ch, label in (("\u2014", "em dash"), ("\u2013", "en dash")):
-            if ch in text:
+            if ch in cleaned:
                 snippet = re.sub(r"\s+", " ", text.strip())[:70]
-                f.error("dashes", f"{name}:{line}", f"{label} in visible text: \u201c{snippet}\u201d")
+                f.error(
+                    "dashes", f"{name}:{line}", f"{label} in copy: \u201c{snippet}\u201d"
+                )
                 break
 
 
