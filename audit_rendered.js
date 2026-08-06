@@ -281,7 +281,11 @@
     }
 
     // 6. images
-    const broken = [...document.images].filter((i) => i.complete && i.naturalWidth === 0);
+    // An <img> with no src attribute at all is a lightbox placeholder waiting for
+    // JS to fill it, not a broken image. Every site here uses that pattern, and
+    // breazealebros documents it in a comment. Only a src that FAILS is a bug.
+    const broken = [...document.images].filter(
+      (i) => i.complete && i.naturalWidth === 0 && (i.getAttribute('src') || '').trim() !== '');
     broken.slice(0, 5).forEach((i) => add('error', 'image', `broken: ${i.getAttribute('src')}`, i));
     const noDim = [...document.images].filter((i) =>
       visible(i) && !i.getAttribute('width') && !i.getAttribute('height') &&
