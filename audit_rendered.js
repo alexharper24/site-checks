@@ -35,7 +35,10 @@
     let n = el;
     while (n && n !== document.documentElement) {
       const c = parseColor(getComputedStyle(n).backgroundColor);
-      if (c && c.a >= 0.95) return c;
+      // 0.9, not 0.95: a scrim at rgba(...,.94) is visually opaque, and requiring
+      // 0.95 made the walk skip it and fall through to the page colour. That
+      // reported Detailz Matter's sticky call bar as 2.19:1 when it is ~7:1.
+      if (c && c.a >= 0.9) return c;
       n = n.parentElement;
     }
     const body = parseColor(getComputedStyle(document.body).backgroundColor);
