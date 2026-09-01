@@ -39,17 +39,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the site
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check out the checker
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: alexharper24/site-checks
           ref: main
           path: .site-checks-tool
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
