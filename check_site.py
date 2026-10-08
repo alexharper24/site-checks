@@ -693,7 +693,7 @@ def _check_forms(root, pages, f):
         raw = open(os.path.join(root, name), encoding="utf-8", errors="replace").read()
         if "YOUR_FORM_ID" in raw:
             f.warn("forms", name, "form endpoint is still YOUR_FORM_ID (expected before launch)")
-        if "<form" in raw.lower() and not re.search(r"_gotcha|honeypot", raw, re.I):
+        if "<form" in raw.lower() and not re.search(r"_gotcha|_honey\b|honeypot", raw, re.I):
             f.warn("forms", name, "a form with no honeypot field")
 
 
