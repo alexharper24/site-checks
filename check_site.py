@@ -120,10 +120,8 @@ class Page(HTMLParser):
             if attr == "content" and not _looks_like_path(val):
                 continue
             if attr == "srcset":
-                for part in val.split(","):
-                    cand = part.strip().split(" ")[0]
-                    if cand:
-                        self.refs.append((attr, cand, line))
+                for cand in _srcset_urls(val):
+                    self.refs.append((attr, cand, line))
                 continue
             self.refs.append((attr, val, line))
 
@@ -169,6 +167,33 @@ def is_noindex(page: Page) -> bool:
         if meta.get("name", "").lower() == "robots" and "noindex" in meta.get("content", "").lower():
             return True
     return False
+
+
+def _srcset_urls(value: str) -> list:
+    """The candidate URLs in a srcset, read the way the HTML spec reads them.
+
+    A URL runs to the next whitespace, so a comma inside it belongs to it, as in a Wix image
+    address such as .../w_640,h_427,q_85,enc_auto/i.jpg. Splitting on every comma reported
+    "enc_auto/i.jpg" as a missing file on every Puppy Connection page with a Wix photo.
+    """
+    urls, i, n = [], 0, len(value)
+    while i < n:
+        while i < n and (value[i].isspace() or value[i] == ","):
+            i += 1
+        start = i
+        while i < n and not value[i].isspace():
+            i += 1
+        url = value[start:i]
+        if url.endswith(","):
+            url = url.rstrip(",")
+        else:
+            depth = 0  # skip the descriptors up to the comma that ends this candidate
+            while i < n and not (value[i] == "," and depth == 0):
+                depth += {"(": 1, ")": -1}.get(value[i], 0)
+                i += 1
+        if url:
+            urls.append(url)
+    return urls
 
 
 def _looks_like_path(value: str) -> bool:
